@@ -15,7 +15,8 @@ Stack: Next.js (App Router) + Supabase (Postgres + Storage), hosted on Vercel.
 
 ## Flow
 
-1. Admin imports the member list (Excel import page, template available there).
+1. Admin imports the member list from Excel (columns: ITS, Name, Mobile, Mohalla). Then admin
+   creates incharges under *Users -> Add user* and ticks their mohalla(s).
 2. Incharge opens *My Mohalla*, marks each member **Paid** (uploads screenshot) or **Not paid**.
 3. Incharge clicks **Send to admin**. Entries become *Awaiting verification* and are locked.
 4. Admin opens the mohalla on *Verification*, checks each screenshot, then **Verify** or

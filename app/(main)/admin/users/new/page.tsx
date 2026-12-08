@@ -26,7 +26,11 @@ export default async function NewUser() {
           </div>
           <div className="field"><label>First password</label><input name="password" type="text" placeholder="Their ITS" /></div>
         </div>
-        <div className="field"><label>Mohallas</label><MohallaPicker mohallas={mohallas ?? []} /></div>
+        <div className="field">
+          <label>Mohallas</label>
+          <p className="small faint" style={{ marginBottom: 8 }}>An incharge sees the full member list of every mohalla ticked here. Superadmins see all mohallas.</p>
+          <MohallaPicker mohallas={mohallas ?? []} />
+        </div>
         <button className="btn btn-dark btn-lg btn-block" type="submit">Add user</button>
       </ActionForm>
     </div>

@@ -33,8 +33,6 @@ export default function ImportForm() {
                 <tr><td>New members</td><td className="r">{s.membersAdded}</td></tr>
                 <tr><td>Updated members</td><td className="r">{s.membersUpdated}</td></tr>
                 <tr><td>New mohallas</td><td className="r">{s.mohallasCreated}</td></tr>
-                <tr><td>New incharge logins</td><td className="r">{s.inchargesCreated}</td></tr>
-                <tr><td>Incharge assignments</td><td className="r">{s.inchargeLinks}</td></tr>
               </tbody>
             </table>
             {s.errors.length > 0 && (

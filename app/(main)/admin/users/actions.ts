@@ -17,6 +17,7 @@ export async function createUser(_prev: Result, form: FormData): Promise<Result>
 
   if (!/^\d{8}$/.test(its)) return { error: 'ITS must be 8 digits.' };
   if (!name) return { error: 'Name is required.' };
+  if (role === 'incharge' && !mohallaIds.length) return { error: 'Tick at least one mohalla for this incharge.' };
 
   const { data: existing } = await db().from('app_users').select('id').eq('its', its).maybeSingle();
   if (existing) return { error: 'A user with this ITS already exists. Edit them from the list instead.' };
@@ -46,6 +47,7 @@ export async function updateUser(_prev: Result, form: FormData): Promise<Result>
   const { data: target } = await db().from('app_users').select('id, its').eq('id', id).maybeSingle();
   if (!target) return { error: 'User not found.' };
   if (!name) return { error: 'Name is required.' };
+  if (role === 'incharge' && !mohallaIds.length) return { error: 'Tick at least one mohalla for this incharge.' };
 
   const permanent = target.its === PERMANENT_ADMIN_ITS;
   if (permanent && (role !== 'superadmin' || !active)) {
