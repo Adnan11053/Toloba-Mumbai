@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { countsByMohalla, emptyCounts } from '@/lib/counts';
@@ -13,65 +14,77 @@ export default async function AdminHome() {
 
   const incharges = new Map<number, string[]>();
   for (const l of (links ?? []) as unknown as { mohalla_id: number; app_users: { name: string } | null }[]) {
-    if (!l.app_users) continue;
-    incharges.set(l.mohalla_id, [...(incharges.get(l.mohalla_id) ?? []), l.app_users.name]);
+    if (l.app_users) incharges.set(l.mohalla_id, [...(incharges.get(l.mohalla_id) ?? []), l.app_users.name]);
   }
 
   const total = emptyCounts();
-  for (const c of counts.values()) {
-    (Object.keys(total) as (keyof typeof total)[]).forEach((k) => (total[k] += c[k]));
-  }
+  for (const c of counts.values()) (Object.keys(total) as (keyof typeof total)[]).forEach((k) => (total[k] += c[k]));
 
   const rows = (mohallas ?? []).map((m) => ({ ...m, c: counts.get(m.id) ?? emptyCounts() }));
   rows.sort((a, b) => b.c.submitted - a.c.submitted || a.name.localeCompare(b.name));
+  const pending = rows.filter((r) => r.c.submitted > 0);
+  const rest = rows.filter((r) => r.c.submitted === 0);
+  const w = (n: number, t: number) => `${t ? (n / t) * 100 : 0}%`;
+
+  const Row = ({ m }: { m: (typeof rows)[number] }) => (
+    <Link href={`/admin/m/${m.id}`} className="item">
+      <div className="item-main">
+        <div className="item-title">{m.name}</div>
+        <div className="item-sub">
+          <span>{(incharges.get(m.id) ?? []).join(', ') || 'No incharge'}</span>
+          <span className="faint">&middot; {m.c.approved}/{m.c.total} verified</span>
+        </div>
+        <div className="progress" style={{ marginTop: 9, maxWidth: 360 }}>
+          <i className="p-approved" style={{ width: w(m.c.approved, m.c.total) }} />
+          <i className="p-submitted" style={{ width: w(m.c.submitted, m.c.total) }} />
+          <i className="p-rejected" style={{ width: w(m.c.rejected, m.c.total) }} />
+        </div>
+      </div>
+      <div className="item-side">
+        {m.c.submitted > 0 && <span className="pill pill-submitted">{m.c.submitted} to verify</span>}
+        <ChevronRight size={18} color="var(--ink-3)" />
+      </div>
+    </Link>
+  );
 
   return (
     <>
-      <h1>Verification</h1>
-      <p className="muted small">Mohallas with entries waiting for verification are listed first.</p>
+      <div className="page-head">
+        <div>
+          <div className="eyebrow">Admin</div>
+          <h1>Verification</h1>
+        </div>
+        <Link href="/admin/mohallas" className="btn btn-sm">Manage mohallas</Link>
+      </div>
 
       <div className="stats">
-        <div><b>{total.total}</b><span>Members</span></div>
-        <div><b>{total.submitted}</b><span>Awaiting verification</span></div>
-        <div><b>{total.approved}</b><span>Verified</span></div>
-        <div><b>{total.rejected}</b><span>Sent back</span></div>
-        <div><b>{total.open + total.draft}</b><span>Not yet sent</span></div>
-        <div><b>{total.paid}</b><span>Marked paid</span></div>
+        <div className="stat"><b>{total.submitted}</b><span>To verify</span></div>
+        <div className="stat"><b>{total.approved}</b><span>Verified</span></div>
+        <div className="stat"><b>{total.rejected}</b><span>Sent back</span></div>
+        <div className="stat"><b>{total.paid}</b><span>Marked paid</span></div>
+        <div className="stat"><b>{total.total}</b><span>Members</span></div>
       </div>
 
       {rows.length === 0 ? (
-        <div className="msg msg-warn">No mohallas yet. Use <Link href="/admin/import">Excel Import</Link> to load the member list.</div>
-      ) : (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Mohalla</th>
-                <th className="hide-sm">Incharge</th>
-                <th className="num">Members</th>
-                <th className="num">Awaiting</th>
-                <th className="num">Verified</th>
-                <th className="num">Sent back</th>
-                <th className="num hide-sm">Not sent</th>
-                <th className="num">Paid</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((m) => (
-                <tr key={m.id}>
-                  <td><Link href={`/admin/m/${m.id}`}>{m.name}</Link></td>
-                  <td className="hide-sm small">{(incharges.get(m.id) ?? []).join(', ') || <span className="muted">none</span>}</td>
-                  <td className="num">{m.c.total}</td>
-                  <td className="num">{m.c.submitted > 0 ? <b><Link href={`/admin/m/${m.id}?f=submitted`}>{m.c.submitted}</Link></b> : 0}</td>
-                  <td className="num">{m.c.approved}</td>
-                  <td className="num">{m.c.rejected}</td>
-                  <td className="num hide-sm">{m.c.open + m.c.draft}</td>
-                  <td className="num">{m.c.paid}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="card empty">
+          No mohallas yet.<br />
+          <Link href="/admin/import" className="btn btn-dark" style={{ marginTop: 14 }}>Import member list</Link>
         </div>
+      ) : (
+        <>
+          {pending.length > 0 && (
+            <>
+              <div className="section-title">Waiting for you</div>
+              <div className="list">{pending.map((m) => <Row key={m.id} m={m} />)}</div>
+            </>
+          )}
+          {rest.length > 0 && (
+            <>
+              <div className="section-title">{pending.length ? 'All other mohallas' : 'All mohallas'}</div>
+              <div className="list">{rest.map((m) => <Row key={m.id} m={m} />)}</div>
+            </>
+          )}
+        </>
       )}
     </>
   );

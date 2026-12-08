@@ -102,3 +102,24 @@ on conflict (its) do nothing;
 insert into storage.buckets (id, name, public)
 values ('proofs', 'proofs', false)
 on conflict (id) do nothing;
+
+-- Fast per-mohalla counts ----------------------------------------------------
+create or replace function mohalla_stats()
+returns table (
+  mohalla_id bigint, total bigint, open bigint, draft bigint,
+  submitted bigint, approved bigint, rejected bigint, paid bigint
+)
+language sql stable as $$
+  select mohalla_id,
+         count(*),
+         count(*) filter (where status = 'open'),
+         count(*) filter (where status = 'draft'),
+         count(*) filter (where status = 'submitted'),
+         count(*) filter (where status = 'approved'),
+         count(*) filter (where status = 'rejected'),
+         count(*) filter (where paid)
+  from members
+  group by mohalla_id
+$$;
+revoke execute on function mohalla_stats() from public, anon, authenticated;
+grant execute on function mohalla_stats() to service_role;

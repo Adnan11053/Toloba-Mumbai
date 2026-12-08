@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
 import { db, PERMANENT_ADMIN_ITS } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import ActionForm from '@/components/ActionForm';
@@ -7,26 +8,32 @@ import MohallaPicker from '@/components/MohallaPicker';
 import { updateUser, resetPassword, deleteUser } from '../actions';
 
 export default async function EditUser({ params }: { params: Promise<{ id: string }> }) {
-  const admin = await requireAdmin();
-  const id = Number((await params).id);
+  const [p, admin] = await Promise.all([params, requireAdmin()]);
+  const id = Number(p.id);
   const [{ data: u }, { data: mohallas }, { data: links }] = await Promise.all([
     db().from('app_users').select('id, its, name, role, active').eq('id', id).maybeSingle(),
     db().from('mohallas').select('id, name').order('name'),
     db().from('user_mohallas').select('mohalla_id').eq('user_id', id),
   ]);
   if (!u) notFound();
-  const locked = u.its === PERMANENT_ADMIN_ITS || u.id === admin.id;
+  const permanent = u.its === PERMANENT_ADMIN_ITS;
+  const locked = permanent || u.id === admin.id;
 
   return (
-    <>
-      <p className="small"><Link href="/admin/users">&larr; All users</Link></p>
-      <h1>{u.name}</h1>
-      <p className="muted">ITS {u.its}{u.its === PERMANENT_ADMIN_ITS && ' - permanent superadmin'}</p>
+    <div style={{ maxWidth: 560 }}>
+      <Link href="/admin/users" className="back"><ArrowLeft size={15} /> Users</Link>
+      <div className="page-head">
+        <div>
+          <h1>{u.name}</h1>
+          <p>ITS {u.its}{permanent ? ' · Permanent superadmin' : ''}</p>
+        </div>
+      </div>
 
-      <ActionForm action={updateUser} className="box">
+      <div className="section-title" style={{ marginTop: 0 }}>Details and permissions</div>
+      <ActionForm action={updateUser} className="card card-pad">
         <input type="hidden" name="id" value={u.id} />
-        <div className="row">
-          <div className="field"><label>Name</label><input name="name" type="text" defaultValue={u.name} required /></div>
+        <div className="grid-2">
+          <div className="field"><label>Full name</label><input name="name" type="text" defaultValue={u.name} required /></div>
           <div className="field">
             <label>Role</label>
             {locked ? (
@@ -38,38 +45,39 @@ export default async function EditUser({ params }: { params: Promise<{ id: strin
               </select>
             )}
           </div>
-          <div className="field shrink">
-            <label>&nbsp;</label>
-            {locked ? <input type="hidden" name="active" value="on" /> : null}
-            <label style={{ display: 'flex', gap: 6, alignItems: 'center', color: '#1c1c1c', fontSize: 14 }}>
-              <input type="checkbox" name={locked ? undefined : 'active'} defaultChecked={u.active} disabled={locked} /> Can sign in
-            </label>
-          </div>
         </div>
         <div className="field">
-          <label>Mohallas this user looks after</label>
+          {locked && <input type="hidden" name="active" value="on" />}
+          <label className="check">
+            <input type="checkbox" name={locked ? undefined : 'active'} defaultChecked={u.active} disabled={locked} />
+            Can sign in
+          </label>
+        </div>
+        <div className="field">
+          <label>Mohallas</label>
           <MohallaPicker mohallas={mohallas ?? []} selected={(links ?? []).map((l) => l.mohalla_id)} />
         </div>
-        <button className="btn-primary" type="submit">Save</button>
+        <button className="btn btn-dark btn-block btn-lg" type="submit">Save changes</button>
       </ActionForm>
 
-      <ActionForm action={resetPassword} className="box">
+      <div className="section-title">Reset password</div>
+      <ActionForm action={resetPassword} className="card card-pad">
         <input type="hidden" name="id" value={u.id} />
-        <h2 style={{ marginTop: 0 }}>Reset password</h2>
-        <div className="row">
-          <div className="field"><label>New password (blank = their ITS)</label><input name="password" type="text" /></div>
-          <div className="field shrink"><button type="submit">Reset password</button></div>
-        </div>
+        <div className="field"><label>New password</label><input name="password" type="text" placeholder="Leave blank to use their ITS" /></div>
+        <p className="small faint" style={{ marginBottom: 14 }}>They will be asked to choose their own password on next sign in.</p>
+        <button className="btn btn-block" type="submit">Reset password</button>
       </ActionForm>
 
       {!locked && (
-        <ActionForm action={deleteUser} confirmText={`Delete ${u.name}? This cannot be undone.`} redirectOnOk="/admin/users" className="box">
-          <input type="hidden" name="id" value={u.id} />
-          <h2 style={{ marginTop: 0 }}>Delete user</h2>
-          <p className="small muted">Removes the login. Member records they marked are kept.</p>
-          <button className="btn-danger" type="submit">Delete user</button>
-        </ActionForm>
+        <>
+          <div className="section-title">Remove</div>
+          <ActionForm action={deleteUser} confirmText={`Delete ${u.name}? This cannot be undone.`} redirectOnOk="/admin/users" className="card card-pad">
+            <input type="hidden" name="id" value={u.id} />
+            <p className="small muted" style={{ marginBottom: 14 }}>Deletes the login. Lawazam records they marked stay.</p>
+            <button className="btn btn-danger btn-block" type="submit">Delete user</button>
+          </ActionForm>
+        </>
       )}
-    </>
+    </div>
   );
 }

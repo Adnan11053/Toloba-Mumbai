@@ -1,3 +1,5 @@
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { db } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { countsByMohalla } from '@/lib/counts';
@@ -11,42 +13,43 @@ export default async function MohallasPage() {
     countsByMohalla(),
   ]);
   return (
-    <>
-      <h1>Mohallas</h1>
-      <p className="muted small">Mohallas are also created automatically by the Excel import.</p>
-      <ActionForm action={addMohalla} className="box">
-        <div className="row">
-          <div className="field"><label>New mohalla name</label><input name="name" type="text" required /></div>
-          <div className="field shrink"><button className="btn-primary" type="submit">Add</button></div>
+    <div style={{ maxWidth: 680 }}>
+      <Link href="/admin" className="back"><ArrowLeft size={15} /> Verification</Link>
+      <div className="page-head"><div><h1>Mohallas</h1><p>The Excel import also creates mohallas automatically.</p></div></div>
+
+      <ActionForm action={addMohalla} className="card card-pad" resetOnOk>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <input name="name" type="text" placeholder="New mohalla name" required />
+          <button className="btn btn-dark" style={{ height: 44 }} type="submit">Add</button>
         </div>
       </ActionForm>
-      <div className="table-wrap">
-        <table>
-          <thead><tr><th>Name</th><th className="num">Members</th><th></th></tr></thead>
-          <tbody>
-            {(mohallas ?? []).map((m) => (
-              <tr key={m.id}>
-                <td>
-                  <ActionForm action={renameMohalla} style={{ display: 'flex', gap: 6 }}>
-                    <input type="hidden" name="id" value={m.id} />
-                    <span style={{ display: 'flex', gap: 6 }}>
-                      <input name="name" type="text" defaultValue={m.name} style={{ maxWidth: 320 }} />
-                      <button className="btn-small" type="submit">Rename</button>
-                    </span>
-                  </ActionForm>
-                </td>
-                <td className="num">{counts.get(m.id)?.total ?? 0}</td>
-                <td>
+
+      <div className="section-title">{mohallas?.length ?? 0} mohallas</div>
+      <div className="list">
+        {(mohallas ?? []).map((m) => {
+          const n = counts.get(m.id)?.total ?? 0;
+          return (
+            <div key={m.id} className="item" style={{ flexWrap: 'wrap' }}>
+              <ActionForm action={renameMohalla} style={{ flex: 1, minWidth: 220 }}>
+                <input type="hidden" name="id" value={m.id} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input name="name" type="text" defaultValue={m.name} />
+                  <button className="btn" style={{ height: 44 }} type="submit">Save</button>
+                </div>
+              </ActionForm>
+              <div className="item-side">
+                <span className="small faint num">{n} members</span>
+                {n === 0 && (
                   <ActionForm action={deleteMohalla} confirmText={`Delete ${m.name}?`}>
                     <input type="hidden" name="id" value={m.id} />
-                    <button className="btn-small btn-danger" type="submit">Delete</button>
+                    <button className="btn btn-sm btn-danger" type="submit">Delete</button>
                   </ActionForm>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
-    </>
+    </div>
   );
 }

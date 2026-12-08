@@ -1,13 +1,13 @@
-import { Status } from '@/lib/db';
+import type { Status } from '@/lib/db';
 
-const LABEL: Record<Status, string> = {
+export const STATUS_LABEL: Record<Status, string> = {
   open: 'Not marked',
-  draft: 'Not sent',
-  submitted: 'Awaiting verification',
+  draft: 'Ready to send',
+  submitted: 'With admin',
   approved: 'Verified',
   rejected: 'Sent back',
 };
 
 export default function StatusTag({ status }: { status: Status }) {
-  return <span className={`tag tag-${status}`}>{LABEL[status]}</span>;
+  return <span className={`pill pill-${status}`}>{STATUS_LABEL[status]}</span>;
 }

@@ -1,41 +1,52 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
+import { FileSpreadsheet, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { runImport, ImportState } from './actions';
 
 export default function ImportForm() {
   const [state, action, pending] = useActionState<ImportState, FormData>(runImport, {});
+  const [fileName, setFileName] = useState('');
   const s = state.summary;
   return (
     <>
-      <form action={action} className="box">
-        {state.error && <div className="msg msg-error">{state.error}</div>}
-        <div className="row">
-          <div className="field"><label>Excel file (.xlsx, .xls or .csv)</label><input type="file" name="file" accept=".xlsx,.xls,.csv" required /></div>
-          <div className="field shrink"><button className="btn-primary" type="submit" disabled={pending}>{pending ? 'Importing...' : 'Import'}</button></div>
-        </div>
+      <form action={action} className="card card-pad">
+        {state.error && <div className="alert alert-error"><AlertCircle />{state.error}</div>}
+        <label className="dropzone">
+          <FileSpreadsheet />
+          <b style={{ fontWeight: 600 }}>{fileName || 'Choose Excel file'}</b>
+          <span className="small faint">.xlsx, .xls or .csv</span>
+          <input type="file" name="file" accept=".xlsx,.xls,.csv" required onChange={(e) => setFileName(e.target.files?.[0]?.name ?? '')} />
+        </label>
+        <button className="btn btn-dark btn-lg btn-block" style={{ marginTop: 14 }} type="submit" disabled={pending || !fileName}>
+          {pending ? 'Importing…' : 'Import'}
+        </button>
       </form>
+
       {s && (
-        <div className="box">
-          <div className="msg msg-ok">Import finished. {s.rows} rows read.</div>
-          <table>
-            <tbody>
-              <tr><td>New members added</td><td className="num">{s.membersAdded}</td></tr>
-              <tr><td>Existing members updated</td><td className="num">{s.membersUpdated}</td></tr>
-              <tr><td>New mohallas created</td><td className="num">{s.mohallasCreated}</td></tr>
-              <tr><td>New incharge logins created</td><td className="num">{s.inchargesCreated}</td></tr>
-              <tr><td>Incharge-mohalla assignments</td><td className="num">{s.inchargeLinks}</td></tr>
-            </tbody>
-          </table>
-          {s.errors.length > 0 && (
-            <>
-              <h2>Rows with problems ({s.errors.length})</h2>
-              <ul className="small" style={{ maxHeight: 260, overflowY: 'auto' }}>
-                {s.errors.map((e, i) => <li key={i}>{e}</li>)}
-              </ul>
-            </>
-          )}
-        </div>
+        <>
+          <div className="section-title">Result</div>
+          <div className="card card-pad">
+            <div className="alert alert-ok"><CheckCircle2 />Import finished &middot; {s.rows} rows read</div>
+            <table className="kv">
+              <tbody>
+                <tr><td>New members</td><td className="r">{s.membersAdded}</td></tr>
+                <tr><td>Updated members</td><td className="r">{s.membersUpdated}</td></tr>
+                <tr><td>New mohallas</td><td className="r">{s.mohallasCreated}</td></tr>
+                <tr><td>New incharge logins</td><td className="r">{s.inchargesCreated}</td></tr>
+                <tr><td>Incharge assignments</td><td className="r">{s.inchargeLinks}</td></tr>
+              </tbody>
+            </table>
+            {s.errors.length > 0 && (
+              <>
+                <div className="section-title" style={{ color: 'var(--danger)' }}>{s.errors.length} rows skipped</div>
+                <ul className="small muted" style={{ maxHeight: 240, overflowY: 'auto', paddingLeft: 18, margin: 0 }}>
+                  {s.errors.map((e, i) => <li key={i} style={{ marginBottom: 4 }}>{e}</li>)}
+                </ul>
+              </>
+            )}
+          </div>
+        </>
       )}
     </>
   );
