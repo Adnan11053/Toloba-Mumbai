@@ -1,0 +1,52 @@
+# Toloba Mumbai - Lawazam
+
+Mohalla-wise lawazam tracking. Incharges mark each member as paid / not paid (with a payment
+screenshot when paid) and send the list to admin. Admin verifies each entry or sends it back
+with a remark for re-upload.
+
+Stack: Next.js (App Router) + Supabase (Postgres + Storage), hosted on Vercel.
+
+## Roles
+
+- **Superadmin** - verifies all mohallas, manages users and permissions, imports the Excel
+  member list. ITS `30330034` is the permanent superadmin and cannot be demoted, disabled or
+  deleted (enforced in the app and by a database trigger).
+- **Incharge** - sees only the mohallas assigned to them.
+
+## Flow
+
+1. Admin imports the member list (Excel import page, template available there).
+2. Incharge opens *My Mohalla*, marks each member **Paid** (uploads screenshot) or **Not paid**.
+3. Incharge clicks **Send to admin**. Entries become *Awaiting verification* and are locked.
+4. Admin opens the mohalla on *Verification*, checks each screenshot, then **Verify** or
+   **Send back** with a remark.
+5. Sent back entries show up for the incharge with the remark; they re-upload and send again.
+
+## Setup
+
+### 1. Supabase
+1. Create a project at https://supabase.com.
+2. SQL Editor -> New query -> paste all of `supabase/schema.sql` -> Run.
+   This creates the tables, the private `proofs` storage bucket and the permanent superadmin.
+3. Project Settings -> API: copy the **Project URL** and the **service_role** key.
+
+### 2. Vercel
+1. Import the GitHub repo at https://vercel.com/new.
+2. Add environment variables (see `.env.example`):
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `SESSION_SECRET` - any long random string (32+ characters)
+3. Deploy.
+
+### Local development
+```
+cp .env.example .env.local   # fill in values
+npm install
+npm run dev
+```
+
+## Security notes
+- The browser never talks to Supabase directly; all access goes through the server with the
+  service role key. Row level security is enabled with no public policies.
+- Passwords are stored as bcrypt hashes. Sessions are signed, http-only cookies.
+- Payment screenshots are in a private bucket and shown via short-lived signed links.
