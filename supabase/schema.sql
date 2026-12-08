@@ -63,6 +63,13 @@ alter table app_users     enable row level security;
 alter table user_mohallas enable row level security;
 alter table members       enable row level security;
 
+-- Newer Supabase projects do not grant table access automatically, so grant it
+-- to the server-only service_role (never to anon / authenticated).
+grant usage on schema public to service_role;
+grant select, insert, update, delete on mohallas, app_users, user_mohallas, members to service_role;
+grant usage, select on all sequences in schema public to service_role;
+revoke all on mohallas, app_users, user_mohallas, members from anon, authenticated;
+
 -- The permanent superadmin can never be removed, demoted or disabled ---------
 create or replace function protect_permanent_admin() returns trigger as $$
 begin
