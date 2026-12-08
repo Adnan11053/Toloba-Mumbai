@@ -38,7 +38,8 @@ Stack: Next.js (App Router) + Supabase (Postgres + Storage), hosted on Vercel.
    - `SESSION_SECRET` - any long random string (32+ characters)
 3. Deploy. The app runs in the Mumbai region (`vercel.json` -> `bom1`). If your Supabase project is not in Mumbai (ap-south-1), change it to the nearest Vercel region, e.g. `sin1` for Singapore.
 
-
+### Updating an existing database
+Run any new files in `supabase/migrations/` in the SQL Editor (e.g. `002_fast_stats.sql`).
 
 ### Local development
 ```
