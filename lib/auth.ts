@@ -41,3 +41,18 @@ export async function canAccessMohalla(user: AppUser, mohallaId: number) {
   const ids = await allowedMohallaIds(user);
   return ids === 'all' || ids.includes(mohallaId);
 }
+
+export type MohallaRef = { id: number; name: string };
+
+/** Mohallas the user works on, in one query. */
+export async function myMohallas(user: AppUser): Promise<MohallaRef[]> {
+  if (user.role === 'superadmin') {
+    const { data } = await db().from('mohallas').select('id, name').order('name');
+    return (data ?? []) as MohallaRef[];
+  }
+  const { data } = await db().from('user_mohallas').select('mohallas(id, name)').eq('user_id', user.id);
+  return ((data ?? []) as unknown as { mohallas: MohallaRef | null }[])
+    .map((r) => r.mohallas)
+    .filter((m): m is MohallaRef => !!m)
+    .sort((a, b) => a.name.localeCompare(b.name));
+}

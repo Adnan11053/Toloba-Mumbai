@@ -15,7 +15,7 @@ export default function UserSearch({ rows }: { rows: Row[] }) {
       (!n || u.name.toLowerCase().includes(n) || u.its.includes(n) || u.mohallas.some((m) => m.toLowerCase().includes(n))));
   }, [rows, q, role]);
   return (
-    <>
+    <div className="list">
       <div className="toolbar">
         <div className="search"><Search /><input type="search" placeholder="Search name, ITS or mohalla" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="chips">
@@ -26,9 +26,9 @@ export default function UserSearch({ rows }: { rows: Row[] }) {
           ))}
         </div>
       </div>
-      <div className="list">
         {shown.map((u) => (
           <Link key={u.id} href={`/admin/users/${u.id}`} className="item">
+            <span className="av">{u.name.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0]!.toUpperCase()).join('')}</span>
             <div className="item-main">
               <div className="item-title">{u.name}</div>
               <div className="item-sub">
@@ -44,7 +44,6 @@ export default function UserSearch({ rows }: { rows: Row[] }) {
           </Link>
         ))}
         {shown.length === 0 && <div className="empty">No users found.</div>}
-      </div>
-    </>
+    </div>
   );
 }

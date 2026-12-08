@@ -8,7 +8,7 @@ export default async function ImportPage() {
     <div style={{ maxWidth: 680 }}>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Admin</div>
+          <div className="eyebrow">Manage</div>
           <h1>Import members</h1>
           <p>Upload the full member list from Excel. One row per member.</p>
         </div>

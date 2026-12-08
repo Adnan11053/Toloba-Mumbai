@@ -43,11 +43,31 @@ export type Member = {
   reviewed_at: string | null;
 };
 
-export async function signedUrls(paths: (string | null)[]): Promise<Record<string, string>> {
-  const list = paths.filter((p): p is string => !!p);
-  if (list.length === 0) return {};
-  const { data } = await db().storage.from(PROOF_BUCKET).createSignedUrls(list, 60 * 60);
+export const thumbPath = (p: string) => p.replace(/.jpg$/i, '') + '.t.jpg';
+
+async function sign(list: string[], seconds: number): Promise<Record<string, string>> {
+  if (!list.length) return {};
+  const { data, error } = await db().storage.from(PROOF_BUCKET).createSignedUrls(list, seconds);
   const out: Record<string, string> = {};
-  for (const row of data ?? []) if (row.path && row.signedUrl) out[row.path] = row.signedUrl;
+  if (error) return out;
+  for (const row of data ?? []) if (row.path && row.signedUrl && !row.error) out[row.path] = row.signedUrl;
   return out;
+}
+
+export async function signedUrls(paths: (string | null)[]): Promise<Record<string, string>> {
+  return sign(paths.filter((p): p is string => !!p), 60 * 60);
+}
+
+export type ProofLinks = { full: Record<string, string>; thumb: Record<string, string> };
+
+/** Signed links for full screenshots and their small thumbnails (keyed by the full proof path). */
+export async function proofLinks(paths: (string | null)[]): Promise<ProofLinks> {
+  const list = [...new Set(paths.filter((p): p is string => !!p))];
+  const [full, t] = await Promise.all([sign(list, 60 * 60), sign(list.map(thumbPath), 60 * 60)]);
+  const thumb: Record<string, string> = {};
+  for (const p of list) {
+    const u = t[thumbPath(p)] ?? full[p];
+    if (u) thumb[p] = u;
+  }
+  return { full, thumb };
 }

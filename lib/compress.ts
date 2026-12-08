@@ -17,3 +17,8 @@ export async function compressImage(file: File, maxSide = 1600, quality = 0.8): 
   const blob: Blob | null = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
   return blob ?? file;
 }
+
+/** Small preview used in lists (a few KB instead of hundreds). */
+export function makeThumb(file: Blob): Promise<Blob> {
+  return compressImage(file instanceof File ? file : new File([file], 'p.jpg', { type: 'image/jpeg' }), 220, 0.72);
+}

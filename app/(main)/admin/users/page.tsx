@@ -26,7 +26,7 @@ export default async function UsersPage() {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">Admin</div>
+          <div className="eyebrow">Manage</div>
           <h1>Users</h1>
           <p>{rows.filter((r) => r.role === 'superadmin').length} superadmins &middot; {rows.filter((r) => r.role === 'incharge').length} incharges</p>
         </div>

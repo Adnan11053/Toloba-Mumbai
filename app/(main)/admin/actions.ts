@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { db, Member, signedUrls } from '@/lib/db';
+import { db, Member, proofLinks, ProofLinks } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { listMembers } from '@/lib/members';
 
@@ -34,10 +34,10 @@ export async function sendBack(id: number, remark: string): Promise<{ error?: st
 }
 
 /** Latest member list of a mohalla, plus signed links for screenshots the browser does not have yet. */
-export async function fetchMohalla(mohallaId: number, knownPaths: string[]): Promise<{ members: Member[]; urls: Record<string, string> }> {
+export async function fetchMohalla(mohallaId: number, knownPaths: string[]): Promise<{ members: Member[]; links: ProofLinks }> {
   await requireAdmin();
   const members = await listMembers(mohallaId);
   const known = new Set(knownPaths);
-  const urls = await signedUrls(members.map((m) => m.proof_path).filter((p) => p && !known.has(p)));
-  return { members, urls };
+  const links = await proofLinks(members.map((m) => m.proof_path).filter((p) => p && !known.has(p)));
+  return { members, links };
 }
