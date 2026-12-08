@@ -104,10 +104,11 @@ values ('proofs', 'proofs', false)
 on conflict (id) do nothing;
 
 -- Fast per-mohalla counts ----------------------------------------------------
-create or replace function mohalla_stats()
+drop function if exists mohalla_stats();
+create function mohalla_stats()
 returns table (
   mohalla_id bigint, total bigint, open bigint, draft bigint,
-  submitted bigint, approved bigint, rejected bigint, paid bigint
+  submitted bigint, approved bigint, rejected bigint, paid bigint, unpaid bigint
 )
 language sql stable as $$
   select mohalla_id,
@@ -117,7 +118,8 @@ language sql stable as $$
          count(*) filter (where status = 'submitted'),
          count(*) filter (where status = 'approved'),
          count(*) filter (where status = 'rejected'),
-         count(*) filter (where paid)
+         count(*) filter (where status <> 'open' and paid = true),
+         count(*) filter (where status <> 'open' and paid = false)
   from members
   group by mohalla_id
 $$;

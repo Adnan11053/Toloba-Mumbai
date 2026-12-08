@@ -18,10 +18,13 @@ Stack: Next.js (App Router) + Supabase (Postgres + Storage), hosted on Vercel.
 1. Admin imports the member list from Excel (columns: ITS, Name, Mobile, Mohalla). Then admin
    creates incharges under *Users -> Add user* and ticks their mohalla(s).
 2. Incharge opens *My Mohalla*, marks each member **Paid** (uploads screenshot) or **Not paid**.
-3. Incharge clicks **Send to admin**. Entries become *Awaiting verification* and are locked.
-4. Admin opens the mohalla on *Verification*, checks each screenshot, then **Verify** or
-   **Send back** with a remark.
-5. Sent back entries show up for the incharge with the remark; they re-upload and send again.
+   Each entry reaches admin immediately and can be changed until admin approves it.
+3. Admin picks a mohalla from the dropdown on *Verification* and sees counts of Paid / Not paid /
+   No entry / To review / Approved / Sent back. New entries appear live. Admin **Approves** each
+   entry or **Sends back** with a reason.
+4. Sent back entries show up for the incharge with the reason; they correct them and it goes back to admin.
+5. When every member of a mohalla is approved, the mohalla moves to the **Approved** section.
+6. Excel download is available for one mohalla or all mohallas (summary + member sheet).
 
 ## Setup
 

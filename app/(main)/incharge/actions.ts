@@ -7,7 +7,8 @@ import { MEMBER_COLS } from '@/lib/members';
 
 export type MarkResult = { error?: string; member?: Member; url?: string | null };
 
-const EDITABLE: Status[] = ['open', 'draft', 'rejected'];
+// Entries go to admin as soon as they are marked. They can be changed until admin approves.
+const EDITABLE: Status[] = ['open', 'draft', 'submitted', 'rejected'];
 const MAX_BYTES = 3.5 * 1024 * 1024;
 
 async function loadMember(id: number) {
@@ -30,7 +31,7 @@ export async function markMember(form: FormData): Promise<MarkResult> {
   const member = await loadMember(id);
   if (!member) return { error: 'Member not found.' };
   if (!(await canAccessMohalla(user, member.mohalla_id))) return { error: 'Not allowed.' };
-  if (!EDITABLE.includes(member.status)) return { error: 'Already sent to admin. It is locked.' };
+  if (!EDITABLE.includes(member.status)) return { error: 'Already approved by admin. It is locked.' };
 
   let proofPath: string | null = member.proof_path;
   const oldPath = member.proof_path;
@@ -50,14 +51,16 @@ export async function markMember(form: FormData): Promise<MarkResult> {
     proofPath = null;
   }
 
+  const now = new Date().toISOString();
   const { data, error } = await db()
     .from('members')
-    .update({ paid, proof_path: proofPath, status: 'draft', marked_by: user.id, marked_at: new Date().toISOString() })
+    .update({ paid, proof_path: proofPath, status: 'submitted', marked_by: user.id, marked_at: now, submitted_at: now })
     .eq('id', id)
     .select(MEMBER_COLS)
     .single();
   if (error) return { error: error.message };
   if (oldPath && oldPath !== proofPath) db().storage.from(PROOF_BUCKET).remove([oldPath]).catch(() => {});
+  revalidatePath('/admin');
   return { member: data as Member, url: await signed(proofPath) };
 }
 
@@ -66,28 +69,15 @@ export async function clearMark(id: number): Promise<MarkResult> {
   const member = await loadMember(id);
   if (!member) return { error: 'Member not found.' };
   if (!(await canAccessMohalla(user, member.mohalla_id))) return { error: 'Not allowed.' };
-  if (member.status !== 'draft') return { error: 'Only unsent entries can be cleared.' };
+  if (member.status !== 'submitted' && member.status !== 'draft') return { error: 'This entry cannot be cleared now.' };
   const { data, error } = await db()
     .from('members')
-    .update({ paid: null, proof_path: null, status: 'open', marked_by: null, marked_at: null })
+    .update({ paid: null, proof_path: null, status: 'open', marked_by: null, marked_at: null, submitted_at: null })
     .eq('id', id)
     .select(MEMBER_COLS)
     .single();
   if (error) return { error: error.message };
   if (member.proof_path) db().storage.from(PROOF_BUCKET).remove([member.proof_path]).catch(() => {});
-  return { member: data as Member, url: null };
-}
-
-export async function submitMohalla(mohallaId: number): Promise<{ error?: string; ids?: number[] }> {
-  const user = await requireUser();
-  if (!(await canAccessMohalla(user, mohallaId))) return { error: 'Not allowed.' };
-  const { data, error } = await db()
-    .from('members')
-    .update({ status: 'submitted', submitted_at: new Date().toISOString() })
-    .eq('mohalla_id', mohallaId)
-    .eq('status', 'draft')
-    .select('id');
-  if (error) return { error: error.message };
   revalidatePath('/admin');
-  return { ids: (data ?? []).map((r) => r.id as number) };
+  return { member: data as Member, url: null };
 }

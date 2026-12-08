@@ -1,54 +1,75 @@
 'use client';
 
-import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import { ArrowLeft, Search, Check, Undo2, X, ChevronLeft, ChevronRight, ExternalLink, Play } from 'lucide-react';
-import type { Member, Status } from '@/lib/db';
-import StatusTag from '@/components/StatusTag';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { useRouter } from 'next/navigation';
+import { Search, Check, Undo2, X, ChevronLeft, ChevronRight, ExternalLink, Play, CheckCircle2 } from 'lucide-react';
+import type { Member } from '@/lib/db';
+import StatusTag, { LawazamTag } from '@/components/StatusTag';
 import { useToast } from '@/components/Toast';
-import { approve, sendBack } from './actions';
+import { matches, tagCounts, TagKey, lawazamLabel } from '@/lib/tags';
+import { approve, sendBack, fetchMohalla } from './actions';
 
-type Filter = 'all' | Status;
-const FILTERS: { key: Filter; label: string }[] = [
-  { key: 'submitted', label: 'To verify' },
-  { key: 'approved', label: 'Verified' },
-  { key: 'rejected', label: 'Sent back' },
-  { key: 'draft', label: 'Not sent' },
-  { key: 'open', label: 'Not marked' },
-  { key: 'all', label: 'All' },
+const STATS: { key: TagKey; label: string; dot: string }[] = [
+  { key: 'pending', label: 'To review', dot: '#6f97d8' },
+  { key: 'paid', label: 'Paid', dot: '#0e6b47' },
+  { key: 'unpaid', label: 'Not paid', dot: '#b07a2a' },
+  { key: 'noentry', label: 'No entry', dot: '#b9b8b1' },
+  { key: 'approved', label: 'Approved', dot: '#0e6b47' },
+  { key: 'rejected', label: 'Sent back', dot: '#b3261e' },
 ];
 const QUICK = ['Screenshot not clear', 'Amount is wrong', 'Wrong member', 'Screenshot missing', 'Duplicate screenshot'];
+const POLL_MS = 15000;
 
 export default function ReviewBoard({
-  mohalla, initialMembers, urls,
+  mohalla, initialMembers, initialUrls,
 }: {
   mohalla: { id: number; name: string };
   initialMembers: Member[];
-  urls: Record<string, string>;
+  initialUrls: Record<string, string>;
 }) {
+  const router = useRouter();
   const [members, setMembers] = useState(initialMembers);
-  const [filter, setFilter] = useState<Filter>(initialMembers.some((m) => m.status === 'submitted') ? 'submitted' : 'all');
+  const [urls, setUrls] = useState(initialUrls);
+  const [filter, setFilter] = useState<TagKey>(initialMembers.some((m) => matches(m, 'pending')) ? 'pending' : 'all');
   const [q, setQ] = useState('');
+  const [queue, setQueue] = useState<number[]>([]);
   const [viewIdx, setViewIdx] = useState<number | null>(null);
   const [rejectFor, setRejectFor] = useState<Member | null>(null);
   const [remark, setRemark] = useState('');
   const [pending, start] = useTransition();
   const { show, node: toast } = useToast();
+  const urlsRef = useRef(urls);
+  urlsRef.current = urls;
+  const seenPending = useRef(new Set(initialMembers.filter((m) => matches(m, 'pending')).map((m) => m.id + ':' + m.submitted_at)));
 
-  const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, open: 0, draft: 0, submitted: 0, approved: 0, rejected: 0 };
-    for (const m of members) { c[m.status]++; c.all++; }
-    return c;
-  }, [members]);
-
+  const counts = useMemo(() => tagCounts(members), [members]);
+  const complete = counts.all > 0 && counts.approved === counts.all;
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return members.filter((m) => (filter === 'all' || m.status === filter) && (!n || m.name.toLowerCase().includes(n) || m.its.includes(n)));
+    return members.filter((m) => matches(m, filter) && (!n || m.name.toLowerCase().includes(n) || m.its.includes(n)));
   }, [members, filter, q]);
-
-  // The viewer walks through a fixed snapshot so the list does not shift under it.
-  const [queue, setQueue] = useState<number[]>([]);
   const current = viewIdx !== null ? members.find((m) => m.id === queue[viewIdx]) : undefined;
+
+  // Live: pick up new entries from incharges as they arrive.
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      if (document.hidden || stop) return;
+      try {
+        const res = await fetchMohalla(mohalla.id, Object.keys(urlsRef.current));
+        if (stop) return;
+        const fresh = res.members.filter((m) => matches(m, 'pending') && !seenPending.current.has(m.id + ':' + m.submitted_at));
+        fresh.forEach((m) => seenPending.current.add(m.id + ':' + m.submitted_at));
+        setUrls((u) => ({ ...u, ...res.urls }));
+        setMembers(res.members);
+        if (fresh.length) show(`${fresh.length} new entr${fresh.length === 1 ? 'y' : 'ies'} arrived`);
+      } catch { /* offline: try again next tick */ }
+    };
+    const id = setInterval(tick, POLL_MS);
+    const onVis = () => { if (!document.hidden) tick(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stop = true; clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+  }, [mohalla.id, show]);
 
   const patch = (ids: number[], p: Partial<Member>) => {
     const s = new Set(ids);
@@ -58,7 +79,7 @@ export default function ReviewBoard({
   const next = useCallback(() => {
     setViewIdx((i) => {
       if (i === null) return i;
-      if (i + 1 >= queue.length) { show('All done in this list'); return null; }
+      if (i + 1 >= queue.length) { show('Reached the end of this list'); return null; }
       return i + 1;
     });
   }, [queue.length, show]);
@@ -69,13 +90,17 @@ export default function ReviewBoard({
     setViewIdx(Math.max(0, ids.indexOf(memberId)));
   }
 
+  function afterChange() {
+    router.refresh(); // updates dropdown counts / moves completed mohalla to Approved
+  }
+
   function doApprove(ids: number[], advance = false) {
     start(async () => {
       const res = await approve(ids);
       if (res.error) return show(res.error, true);
       patch(res.ids ?? [], { status: 'approved', remark: null });
-      if (!advance) show(`${res.ids?.length ?? 0} verified`);
-      if (advance) next();
+      if (advance) next(); else show(`${res.ids?.length ?? 0} approved`);
+      afterChange();
     });
   }
 
@@ -90,6 +115,7 @@ export default function ReviewBoard({
       setRemark('');
       show('Sent back to incharge');
       if (viewIdx !== null) next();
+      afterChange();
     });
   }
 
@@ -99,35 +125,52 @@ export default function ReviewBoard({
       if (e.key === 'Escape') setViewIdx(null);
       if (e.key === 'ArrowRight') setViewIdx((i) => (i !== null && i + 1 < queue.length ? i + 1 : i));
       if (e.key === 'ArrowLeft') setViewIdx((i) => (i !== null && i > 0 ? i - 1 : i));
-      if ((e.key === 'v' || e.key === 'Enter') && current?.status === 'submitted' && !pending) doApprove([current.id], true);
+      if (e.key === 'Enter' && current && matches(current, 'pending') && !pending) doApprove([current.id], true);
     };
     window.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = ''; };
   });
 
-  const unpaidToVerify = shown.filter((m) => m.status === 'submitted' && m.paid === false).map((m) => m.id);
-  const toVerify = shown.filter((m) => m.status === 'submitted');
+  const toReviewShown = shown.filter((m) => matches(m, 'pending'));
+  const unpaidToReview = toReviewShown.filter((m) => m.paid === false).map((m) => m.id);
 
   return (
     <>
-      <Link href="/admin" className="back"><ArrowLeft size={15} /> All mohallas</Link>
-      <div className="page-head">
-        <div>
-          <h1>{mohalla.name}</h1>
-          <p>{counts.approved} verified &middot; {counts.submitted} to verify &middot; {counts.all} members</p>
-        </div>
+      {complete && (
+        <div className="complete-banner"><CheckCircle2 /> All {counts.all} members approved. This mohalla is in the Approved section.</div>
+      )}
+
+      <div className="stats tagstats">
+        {STATS.map((s) => (
+          <button
+            key={s.key}
+            className={'stat clickable' + (filter === s.key ? ' sel' : '')}
+            onClick={() => setFilter(filter === s.key ? 'all' : s.key)}
+          >
+            <b>{counts[s.key]}</b>
+            <span><i className="dot" style={{ background: s.dot }} />{s.label}</span>
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+        <span className="live">Live &middot; new entries appear automatically</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {unpaidToVerify.length > 0 && (
+          {unpaidToReview.length > 0 && (
             <button className="btn btn-sm" disabled={pending} onClick={() => {
-              if (confirm(`Verify all ${unpaidToVerify.length} "Not paid" entries?`)) doApprove(unpaidToVerify);
+              if (confirm(`Approve all ${unpaidToReview.length} "Not paid" entries?`)) doApprove(unpaidToReview);
             }}>
-              <Check /> Verify all not paid ({unpaidToVerify.length})
+              <Check /> Approve all not paid ({unpaidToReview.length})
             </button>
           )}
-          {toVerify.length > 0 && (
-            <button className="btn btn-sm btn-dark" onClick={() => openViewer(toVerify[0].id)}>
-              <Play /> Start review
+          {toReviewShown.length > 0 && (
+            <button className="btn btn-sm btn-dark" onClick={() => {
+              const ids = toReviewShown.map((m) => m.id);
+              setQueue(ids);
+              setViewIdx(0);
+            }}>
+              <Play /> Review one by one
             </button>
           )}
         </div>
@@ -136,20 +179,18 @@ export default function ReviewBoard({
       <div className="toolbar">
         <div className="search">
           <Search />
-          <input type="search" placeholder="Search name or ITS" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" placeholder={`Search in ${mohalla.name}`} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <div className="chips">
-          {FILTERS.map((f) => (
-            <button key={f.key} className={'chip' + (filter === f.key ? ' on' : '')} onClick={() => setFilter(f.key)}>
-              {f.label} <span>{counts[f.key]}</span>
-            </button>
-          ))}
+        <div className="showing">
+          <span>Showing <b>{filter === 'all' ? 'all members' : STATS.find((x) => x.key === filter)?.label}</b> &middot; {shown.length}</span>
+          {filter !== 'all' && <button onClick={() => setFilter('all')}>Show all {counts.all}</button>}
         </div>
       </div>
 
       <div className="list">
         {shown.map((m) => {
           const url = m.proof_path ? urls[m.proof_path] : undefined;
+          const reviewable = matches(m, 'pending');
           return (
             <div key={m.id} className="member">
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
@@ -162,21 +203,22 @@ export default function ReviewBoard({
                   <div className="item-title">{m.name}</div>
                   <div className="item-sub">
                     <span className="num">{m.its}</span>
-                    <span>{m.paid === null ? '' : m.paid ? 'Paid' : 'Not paid'}</span>
-                    <StatusTag status={m.status} />
+                    <LawazamTag m={m} />
+                    <StatusTag m={m} />
                   </div>
                 </div>
               </div>
               <div className="member-actions">
-                {m.status === 'submitted' && (
+                {reviewable && (
                   <>
                     <button className="btn btn-sm btn-danger" disabled={pending} onClick={() => setRejectFor(m)}><Undo2 /> Send back</button>
-                    <button className="btn btn-sm btn-accent" disabled={pending} onClick={() => doApprove([m.id])}><Check /> Verify</button>
+                    <button className="btn btn-sm btn-accent" disabled={pending} onClick={() => doApprove([m.id])}><Check /> Approve</button>
                   </>
                 )}
                 {m.status === 'approved' && (
                   <button className="btn btn-sm btn-ghost" disabled={pending} onClick={() => setRejectFor(m)}>Send back</button>
                 )}
+                {m.status === 'open' && <span className="small faint">Waiting for incharge</span>}
               </div>
               {m.remark && m.status === 'rejected' && <div className="row-error remark">{m.remark}</div>}
             </div>
@@ -208,14 +250,12 @@ export default function ReviewBoard({
             <button className="viewer-nav prev" disabled={viewIdx === 0} onClick={() => setViewIdx(viewIdx - 1)} aria-label="Previous"><ChevronLeft /></button>
             <button className="viewer-nav next" disabled={viewIdx + 1 >= queue.length} onClick={() => setViewIdx(viewIdx + 1)} aria-label="Next"><ChevronRight /></button>
           </div>
-          <div className="viewer-meta">
-            {current.paid === null ? '' : current.paid ? 'Marked paid' : 'Marked not paid'} &middot; <StatusTag status={current.status} />
-          </div>
+          <div className="viewer-meta">{lawazamLabel(current)} &middot; <StatusTag m={current} /></div>
           <div className="viewer-bottom">
-            {current.status === 'submitted' ? (
+            {matches(current, 'pending') ? (
               <>
                 <button className="btn btn-ghost-dark" disabled={pending} onClick={() => setRejectFor(current)}><Undo2 /> Send back</button>
-                <button className="btn btn-accent" disabled={pending} onClick={() => doApprove([current.id], true)}><Check /> Verify</button>
+                <button className="btn btn-accent" disabled={pending} onClick={() => doApprove([current.id], true)}><Check /> Approve</button>
               </>
             ) : (
               <button className="btn btn-ghost-dark" onClick={next}>Next <ChevronRight /></button>

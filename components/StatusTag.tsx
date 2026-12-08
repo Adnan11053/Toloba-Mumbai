@@ -1,13 +1,15 @@
-import type { Status } from '@/lib/db';
+import type { Member } from '@/lib/db';
 
-export const STATUS_LABEL: Record<Status, string> = {
-  open: 'Not marked',
-  draft: 'Ready to send',
-  submitted: 'With admin',
-  approved: 'Verified',
-  rejected: 'Sent back',
-};
+/** Lawazam tag: Paid / Not paid / No entry */
+export function LawazamTag({ m }: { m: Pick<Member, 'status' | 'paid'> }) {
+  if (m.status === 'open' || m.paid === null) return <span className="pill">No entry</span>;
+  return m.paid ? <span className="pill pill-paid">Paid</span> : <span className="pill pill-unpaid">Not paid</span>;
+}
 
-export default function StatusTag({ status }: { status: Status }) {
-  return <span className={`pill pill-${status}`}>{STATUS_LABEL[status]}</span>;
+/** Approval tag: Pending / Approved / Sent back (nothing for no entry) */
+export default function StatusTag({ m }: { m: Pick<Member, 'status'> }) {
+  if (m.status === 'open') return null;
+  if (m.status === 'approved') return <span className="pill pill-approved">Approved</span>;
+  if (m.status === 'rejected') return <span className="pill pill-rejected">Sent back</span>;
+  return <span className="pill pill-submitted">Pending approval</span>;
 }

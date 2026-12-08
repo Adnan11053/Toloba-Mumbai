@@ -1,8 +1,9 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { db } from '@/lib/db';
+import { db, Member, signedUrls } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { listMembers } from '@/lib/members';
 
 export async function approve(ids: number[]): Promise<{ error?: string; ids?: number[] }> {
   const admin = await requireAdmin();
@@ -11,7 +12,7 @@ export async function approve(ids: number[]): Promise<{ error?: string; ids?: nu
     .from('members')
     .update({ status: 'approved', remark: null, reviewed_by: admin.id, reviewed_at: new Date().toISOString() })
     .in('id', ids)
-    .eq('status', 'submitted')
+    .in('status', ['submitted', 'draft'])
     .select('id');
   if (error) return { error: error.message };
   revalidatePath('/admin');
@@ -26,8 +27,17 @@ export async function sendBack(id: number, remark: string): Promise<{ error?: st
     .from('members')
     .update({ status: 'rejected', remark, reviewed_by: admin.id, reviewed_at: new Date().toISOString() })
     .eq('id', id)
-    .in('status', ['submitted', 'approved']);
+    .in('status', ['submitted', 'draft', 'approved']);
   if (error) return { error: error.message };
   revalidatePath('/admin');
   return {};
+}
+
+/** Latest member list of a mohalla, plus signed links for screenshots the browser does not have yet. */
+export async function fetchMohalla(mohallaId: number, knownPaths: string[]): Promise<{ members: Member[]; urls: Record<string, string> }> {
+  await requireAdmin();
+  const members = await listMembers(mohallaId);
+  const known = new Set(knownPaths);
+  const urls = await signedUrls(members.map((m) => m.proof_path).filter((p) => p && !known.has(p)));
+  return { members, urls };
 }

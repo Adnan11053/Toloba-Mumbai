@@ -1,23 +1,23 @@
 'use client';
 
-import { useMemo, useRef, useState, useTransition } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Check, X, ImagePlus, Lock, RotateCcw, Send, Upload } from 'lucide-react';
-import type { Member, Status } from '@/lib/db';
-import StatusTag from '@/components/StatusTag';
+import { Search, Check, X, ImagePlus, Lock, RotateCcw, Upload } from 'lucide-react';
+import type { Member } from '@/lib/db';
+import StatusTag, { LawazamTag } from '@/components/StatusTag';
 import { useToast } from '@/components/Toast';
 import ImageViewer from '@/components/ImageViewer';
 import { compressImage } from '@/lib/compress';
-import { markMember, clearMark, submitMohalla } from './actions';
+import { matches, tagCounts, TagKey } from '@/lib/tags';
+import { markMember, clearMark } from './actions';
 
-type Filter = 'all' | Status;
-const FILTERS: { key: Filter; label: string }[] = [
+const FILTERS: { key: TagKey; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'open', label: 'Not marked' },
-  { key: 'draft', label: 'Ready to send' },
+  { key: 'noentry', label: 'No entry' },
+  { key: 'paid', label: 'Paid' },
+  { key: 'unpaid', label: 'Not paid' },
   { key: 'rejected', label: 'Sent back' },
-  { key: 'submitted', label: 'With admin' },
-  { key: 'approved', label: 'Verified' },
+  { key: 'approved', label: 'Approved' },
 ];
 
 export default function MohallaBoard({
@@ -31,31 +31,24 @@ export default function MohallaBoard({
   const router = useRouter();
   const [members, setMembers] = useState(initialMembers);
   const [urls, setUrls] = useState(initialUrls);
-  const [filter, setFilter] = useState<Filter>(initialMembers.some((m) => m.status === 'rejected') ? 'rejected' : 'all');
+  const [filter, setFilter] = useState<TagKey>(initialMembers.some((m) => m.status === 'rejected') ? 'rejected' : 'all');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<Set<number>>(new Set());
   const [errors, setErrors] = useState<Record<number, string>>({});
   const [viewing, setViewing] = useState<{ url: string; title: string } | null>(null);
-  const [sending, startSend] = useTransition();
   const { show, node: toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | null>(null);
 
-  const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, open: 0, draft: 0, submitted: 0, approved: 0, rejected: 0 };
-    for (const m of members) { c[m.status]++; c.all++; }
-    return c;
-  }, [members]);
-
+  const counts = useMemo(() => tagCounts(members), [members]);
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return members.filter((m) =>
-      (filter === 'all' || m.status === filter) &&
-      (!needle || m.name.toLowerCase().includes(needle) || m.its.includes(needle) || (m.mobile ?? '').includes(needle)));
+    const n = q.trim().toLowerCase();
+    return members.filter((m) => matches(m, filter) &&
+      (!n || m.name.toLowerCase().includes(n) || m.its.includes(n) || (m.mobile ?? '').includes(n)));
   }, [members, filter, q]);
 
-  const done = counts.approved + counts.submitted;
-  const pct = counts.all ? Math.round((done / counts.all) * 100) : 0;
+  const entered = counts.all - counts.noentry;
+  const w = (n: number) => `${counts.all ? (n / counts.all) * 100 : 0}%`;
 
   function setBusyFor(id: number, on: boolean) {
     setBusy((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
@@ -79,6 +72,7 @@ export default function MohallaBoard({
         const m = res.member;
         setMembers((list) => list.map((x) => (x.id === id ? m : x)));
         if (m.proof_path && res.url) setUrls((u) => ({ ...u, [m.proof_path!]: res.url! }));
+        show(`${m.name.split(' ')[0]}: ${paid ? 'Paid' : 'Not paid'} · sent to admin`);
       }
     } catch (e) {
       setErrors((er) => ({ ...er, [id]: (e as Error).message || 'Could not save' }));
@@ -88,6 +82,7 @@ export default function MohallaBoard({
   }
 
   async function clear(id: number) {
+    if (!confirm('Remove this entry? It will go back to "No entry".')) return;
     setBusyFor(id, true);
     const res = await clearMark(id);
     setBusyFor(id, false);
@@ -98,18 +93,6 @@ export default function MohallaBoard({
   function pickImage(id: number) {
     pickFor.current = id;
     fileRef.current?.click();
-  }
-
-  function sendAll() {
-    if (!confirm(`Send ${counts.draft} entr${counts.draft === 1 ? 'y' : 'ies'} to admin? They will be locked after sending.`)) return;
-    startSend(async () => {
-      const res = await submitMohalla(mohalla.id);
-      if (res.error) return show(res.error, true);
-      const ids = new Set(res.ids);
-      setMembers((list) => list.map((m) => (ids.has(m.id) ? { ...m, status: 'submitted' } : m)));
-      show(`${ids.size} sent to admin`);
-      if (filter === 'draft') setFilter('all');
-    });
   }
 
   return (
@@ -131,7 +114,7 @@ export default function MohallaBoard({
         <div>
           <div className="eyebrow">My Mohalla</div>
           <h1>{mohalla.name}</h1>
-          <p>{done} of {counts.all} sent &middot; {pct}% complete</p>
+          <p>{entered} of {counts.all} entered &middot; {counts.approved} approved</p>
         </div>
         {mohallas.length > 1 && (
           <select
@@ -146,10 +129,9 @@ export default function MohallaBoard({
       </div>
 
       <div className="progress" style={{ marginBottom: 18 }}>
-        <i className="p-approved" style={{ width: `${(counts.approved / (counts.all || 1)) * 100}%` }} />
-        <i className="p-submitted" style={{ width: `${(counts.submitted / (counts.all || 1)) * 100}%` }} />
-        <i className="p-draft" style={{ width: `${(counts.draft / (counts.all || 1)) * 100}%` }} />
-        <i className="p-rejected" style={{ width: `${(counts.rejected / (counts.all || 1)) * 100}%` }} />
+        <i className="p-approved" style={{ width: w(counts.approved) }} />
+        <i className="p-submitted" style={{ width: w(counts.pending) }} />
+        <i className="p-rejected" style={{ width: w(counts.rejected) }} />
       </div>
 
       {counts.rejected > 0 && filter !== 'rejected' && (
@@ -157,7 +139,7 @@ export default function MohallaBoard({
           <RotateCcw />
           <div>
             {counts.rejected} entr{counts.rejected === 1 ? 'y was' : 'ies were'} sent back by admin.{' '}
-            <a href="#" onClick={(e) => { e.preventDefault(); setFilter('rejected'); }}>Review now</a>
+            <a href="#" onClick={(e) => { e.preventDefault(); setFilter('rejected'); }}>Fix now</a>
           </div>
         </div>
       )}
@@ -179,9 +161,10 @@ export default function MohallaBoard({
       <div className="list">
         {shown.map((m) => {
           const url = m.proof_path ? urls[m.proof_path] : undefined;
-          const editable = m.status === 'open' || m.status === 'draft' || m.status === 'rejected';
+          const locked = m.status === 'approved';
           const isBusy = busy.has(m.id);
           const needsReupload = m.status === 'rejected' && m.paid;
+          const entered = m.status !== 'open';
           return (
             <div key={m.id} className={'member' + (isBusy ? ' is-busy' : '')}>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
@@ -195,17 +178,18 @@ export default function MohallaBoard({
                   <div className="item-sub">
                     <span className="num">{m.its}</span>
                     {m.mobile && <a href={`tel:${m.mobile}`} className="num" style={{ textDecoration: 'none' }}>{m.mobile}</a>}
-                    {m.status !== 'open' && <StatusTag status={m.status} />}
+                    <LawazamTag m={m} />
+                    <StatusTag m={m} />
                   </div>
                 </div>
               </div>
 
               <div className="member-actions">
-                {editable ? (
+                {!locked ? (
                   <>
                     <div className="seg" role="group" aria-label="Lawazam">
                       <button
-                        className={m.paid === true ? 'on-paid' : ''}
+                        className={entered && m.paid === true ? 'on-paid' : ''}
                         disabled={isBusy}
                         onClick={() => pickImage(m.id)}
                         title={m.paid ? 'Replace screenshot' : 'Paid - attach screenshot'}
@@ -213,8 +197,8 @@ export default function MohallaBoard({
                         <Check /> Paid
                       </button>
                       <button
-                        className={m.paid === false ? 'on-unpaid' : ''}
-                        disabled={isBusy || (m.paid === false && m.status === 'draft')}
+                        className={entered && m.paid === false ? 'on-unpaid' : ''}
+                        disabled={isBusy || (m.paid === false && m.status === 'submitted')}
                         onClick={() => save(m.id, false)}
                       >
                         <X /> Not paid
@@ -224,14 +208,14 @@ export default function MohallaBoard({
                       <button className="btn btn-sm btn-dark" disabled={isBusy} onClick={() => pickImage(m.id)}>
                         <Upload /> Re-upload
                       </button>
-                    ) : m.status === 'draft' ? (
-                      <button className="btn btn-sm btn-ghost" disabled={isBusy} onClick={() => clear(m.id)} title="Clear mark">
+                    ) : m.status === 'submitted' ? (
+                      <button className="btn btn-sm btn-ghost" disabled={isBusy} onClick={() => clear(m.id)} title="Remove entry">
                         Undo
                       </button>
                     ) : null}
                   </>
                 ) : (
-                  <span className="lock"><Lock /> {m.paid ? 'Paid' : 'Not paid'} &middot; {m.status === 'approved' ? 'verified' : 'with admin'}</span>
+                  <span className="lock"><Lock /> Approved</span>
                 )}
               </div>
 
@@ -244,19 +228,9 @@ export default function MohallaBoard({
         {shown.length === 0 && <div className="empty">{q ? 'No one matches your search.' : 'Nothing here.'}</div>}
       </div>
 
-      {counts.draft > 0 && (
-        <div className="actionbar">
-          <div className="actionbar-inner">
-            <div className="actionbar-text">
-              <b>{counts.draft}</b> ready to send
-              {counts.open > 0 && <span className="faint hide-sm"> &middot; {counts.open} not marked</span>}
-            </div>
-            <button className="btn btn-accent" onClick={sendAll} disabled={sending}>
-              <Send /> {sending ? 'Sending...' : 'Send to admin'}
-            </button>
-          </div>
-        </div>
-      )}
+      <p className="small faint" style={{ marginTop: 14, textAlign: 'center' }}>
+        Each entry goes to admin as soon as you mark it. You can change it until admin approves.
+      </p>
 
       {viewing && <ImageViewer url={viewing.url} title={viewing.title} onClose={() => setViewing(null)} />}
       {toast}
