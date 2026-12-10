@@ -1,6 +1,5 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
 import { db, Member, PROOF_BUCKET, Status, thumbPath, proofLinks } from '@/lib/db';
 import { requireUser, allowedMohallaIds } from '@/lib/auth';
 import { MEMBER_COLS } from '@/lib/members';
@@ -68,7 +67,6 @@ export async function markMember(form: FormData): Promise<MarkResult> {
     .single();
   if (error) return { error: error.message };
   if (oldPath && oldPath !== proofPath) db().storage.from(PROOF_BUCKET).remove([oldPath, thumbPath(oldPath)]).catch(() => {});
-  revalidatePath('/admin');
   const links = await proofLinks([proofPath]);
   return { member: data as Member, url: proofPath ? links.full[proofPath] ?? null : null, thumb: proofPath ? links.thumb[proofPath] ?? null : null };
 }
@@ -86,6 +84,5 @@ export async function clearMark(id: number): Promise<MarkResult> {
     .single();
   if (error) return { error: error.message };
   if (member.proof_path) db().storage.from(PROOF_BUCKET).remove([member.proof_path, thumbPath(member.proof_path)]).catch(() => {});
-  revalidatePath('/admin');
   return { member: data as Member, url: null };
 }

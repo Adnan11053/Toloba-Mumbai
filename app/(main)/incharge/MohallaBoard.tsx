@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, Check, X, Lock, RotateCcw, Upload, Users, ImageOff } from 'lucide-react';
 import type { Member, ProofLinks } from '@/lib/db';
@@ -9,7 +9,7 @@ import { useToast } from '@/components/Toast';
 import ImageViewer from '@/components/ImageViewer';
 import { compressImage, makeThumb } from '@/lib/compress';
 import { matches, tagCounts, TagKey } from '@/lib/tags';
-import { markMember, clearMark } from './actions';
+import { clearMark, type MarkResult } from './actions';
 
 const KPIS: { key: TagKey; label: string; color: string }[] = [
   { key: 'noentry', label: 'No entry', color: '#c4c4cc' },
@@ -46,6 +46,16 @@ export default function MohallaBoard({
   const { show, node: toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | null>(null);
+  // Local copy of a just-picked screenshot, shown while it uploads.
+  const [preview, setPreview] = useState<Record<number, string>>({});
+
+  // Warn before closing the tab while something is still saving.
+  useEffect(() => {
+    if (!busy.size) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
 
   const counts = useMemo(() => tagCounts(members), [members]);
   const shown = useMemo(() => {
@@ -63,35 +73,43 @@ export default function MohallaBoard({
   }
 
   async function save(id: number, paid: boolean, file?: File) {
+    const before = members.find((x) => x.id === id);
+    if (!before) return;
     setErrors((e) => ({ ...e, [id]: '' }));
     setBusyFor(id, true);
+    // Update the row immediately.
+    setMembers((list) => list.map((x) => (x.id === id ? { ...x, paid, status: 'submitted' } : x)));
+    if (file) setPreview((p) => ({ ...p, [id]: URL.createObjectURL(file) }));
     try {
       const fd = new FormData();
       fd.set('id', String(id));
       fd.set('paid', paid ? 'yes' : 'no');
       if (file) {
-        const [full, thumb] = await Promise.all([compressImage(file), makeThumb(file)]);
+        const full = await compressImage(file, 1440, 0.72);
+        const thumb = await makeThumb(full);
         fd.set('proof', new File([full], 'proof.jpg', { type: full.type || 'image/jpeg' }));
         fd.set('thumb', new File([thumb], 'thumb.jpg', { type: 'image/jpeg' }));
       }
-      const res = await markMember(fd);
-      if (res.error || !res.member) {
-        setErrors((e) => ({ ...e, [id]: res.error ?? 'Could not save' }));
-      } else {
-        const m = res.member;
-        setMembers((list) => list.map((x) => (x.id === id ? m : x)));
-        if (m.proof_path) {
-          const p = m.proof_path;
-          setLinks((l) => ({
-            full: res.url ? { ...l.full, [p]: res.url } : l.full,
-            thumb: res.thumb ? { ...l.thumb, [p]: res.thumb } : l.thumb,
-          }));
-        }
-        show(`${m.name.split(' ')[0]} marked ${paid ? 'paid' : 'not paid'} · sent to admin`);
+      const response = await fetch('/incharge/save', { method: 'POST', body: fd });
+      const res: MarkResult = await response.json().catch(() => ({ error: 'Could not save. Sign in again and retry.' }));
+      if (res.error || !res.member) throw new Error(res.error ?? 'Could not save');
+      const m = res.member;
+      setMembers((list) => list.map((x) => (x.id === id ? m : x)));
+      if (m.proof_path) {
+        const p = m.proof_path;
+        setLinks((l) => ({
+          full: res.url ? { ...l.full, [p]: res.url } : l.full,
+          thumb: res.thumb ? { ...l.thumb, [p]: res.thumb } : l.thumb,
+        }));
       }
+      show(`${m.name.split(' ')[0]} marked ${paid ? 'paid' : 'not paid'} · sent to admin`);
     } catch (e) {
-      setErrors((er) => ({ ...er, [id]: (e as Error).message || 'Could not save' }));
+      const message = (e as Error).message || 'Could not save';
+      setMembers((list) => list.map((x) => (x.id === id ? before : x)));
+      setErrors((er) => ({ ...er, [id]: message }));
+      show(`${before.name.split(' ')[0]}: not saved`, true);
     } finally {
+      setPreview((p) => { const n = { ...p }; delete n[id]; return n; });
       setBusyFor(id, false);
     }
   }
@@ -195,14 +213,14 @@ export default function MohallaBoard({
         </div>
 
         {shown.map((m) => {
-          const thumb = m.proof_path ? links.thumb[m.proof_path] : undefined;
-          const full = m.proof_path ? links.full[m.proof_path] ?? thumb : undefined;
+          const thumb = preview[m.id] ?? (m.proof_path ? links.thumb[m.proof_path] : undefined);
+          const full = preview[m.id] ?? (m.proof_path ? links.full[m.proof_path] ?? thumb : undefined);
           const locked = m.status === 'approved';
           const isBusy = busy.has(m.id);
           const needsReupload = m.status === 'rejected' && m.paid;
           const entered = m.status !== 'open';
           return (
-            <div key={m.id} className={'trow' + (isBusy ? ' busy' : '')}>
+            <div key={m.id} className="trow">
               <div className="c-m">
                 <div className="nm">
                   <b>{m.name}</b>
@@ -248,7 +266,7 @@ export default function MohallaBoard({
                   <span className="lock"><Lock /> Approved</span>
                 )}
               </div>
-              {isBusy && <div className="c-note wait">Saving&hellip;</div>}
+              {isBusy && <div className="c-note wait">{preview[m.id] ? 'Uploading screenshot' : 'Saving'}&hellip;</div>}
               {errors[m.id] && <div className="c-note err">{errors[m.id]}</div>}
               {m.status === 'rejected' && m.remark && <div className="c-note remark">Admin: {m.remark}</div>}
             </div>

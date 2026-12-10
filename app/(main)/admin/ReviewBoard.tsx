@@ -6,7 +6,7 @@ import type { Member, ProofLinks } from '@/lib/db';
 import StatusTag, { LawazamTag } from '@/components/StatusTag';
 import { useToast } from '@/components/Toast';
 import { matches, tagCounts, TagKey, TagCounts } from '@/lib/tags';
-import { approve, sendBack, fetchMohalla } from './actions';
+import { approve, sendBack } from './actions';
 
 const KPIS: { key: TagKey; label: string; color: string }[] = [
   { key: 'pending', label: 'To review', color: '#7aa0e6' },
@@ -42,6 +42,9 @@ export default function ReviewBoard({
   const seen = useRef(new Set(initialMembers.filter((m) => matches(m, 'pending')).map((m) => m.id + ':' + m.submitted_at)));
 
   const counts = useMemo(() => tagCounts(members), [members]);
+  // Lets the poller ignore a response that is older than something the admin just did.
+  const changes = useRef(0);
+  const saving = useRef(0);
   const complete = counts.all > 0 && counts.approved === counts.all;
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
@@ -58,8 +61,15 @@ export default function ReviewBoard({
     const tick = async () => {
       if (document.hidden || stop) return;
       try {
-        const res = await fetchMohalla(mohalla.id, Object.keys(linksRef.current.full));
-        if (stop) return;
+        const at = changes.current;
+        const response = await fetch('/admin/live', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mohallaId: mohalla.id, known: Object.keys(linksRef.current.full) }),
+        });
+        if (!response.ok) return;
+        const res: { members: Member[]; links: ProofLinks } = await response.json();
+        if (stop || saving.current || at !== changes.current) return;
         const fresh = res.members.filter((m) => matches(m, 'pending') && !seen.current.has(m.id + ':' + m.submitted_at));
         fresh.forEach((m) => seen.current.add(m.id + ':' + m.submitted_at));
         setLinks((l) => ({ full: { ...l.full, ...res.links.full }, thumb: { ...l.thumb, ...res.links.thumb } }));
@@ -104,25 +114,44 @@ export default function ReviewBoard({
     // Optimistic: update right away, roll back if the server refuses.
     const before = members;
     patch(ids, { status: 'approved', remark: null });
-    if (advance) next();
+    changes.current++;
+    saving.current++;
+    if (advance) next(); else show(`${ids.length} approved`);
     start(async () => {
-      const res = await approve(ids);
-      if (res.error) { setMembers(before); return show(res.error, true); }
-      if (!advance) show(`${res.ids?.length ?? 0} approved`);
+      try {
+        const res = await approve(ids);
+        if (res.error) { setMembers(before); show(res.error, true); }
+      } catch {
+        setMembers(before);
+        show('Could not approve. Check your connection.', true);
+      } finally {
+        saving.current--;
+      }
     });
   }
 
   function doReject() {
     const m = rejectFor;
     if (!m) return;
+    const text = remark.trim();
+    patch([m.id], { status: 'rejected', remark: text });
+    changes.current++;
+    saving.current++;
+    setRejectFor(null);
+    setRemark('');
+    show('Sent back to incharge');
+    if (viewIdx !== null) next();
     start(async () => {
-      const res = await sendBack(m.id, remark);
-      if (res.error) return show(res.error, true);
-      patch([m.id], { status: 'rejected', remark: remark.trim() });
-      setRejectFor(null);
-      setRemark('');
-      show('Sent back to incharge');
-      if (viewIdx !== null) next();
+      const undo = () => setMembers((list) => list.map((x) => (x.id === m.id ? m : x)));
+      try {
+        const res = await sendBack(m.id, text);
+        if (res.error) { undo(); show(res.error, true); }
+      } catch {
+        undo();
+        show('Could not send back. Check your connection.', true);
+      } finally {
+        saving.current--;
+      }
     });
   }
 
