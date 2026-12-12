@@ -3,7 +3,7 @@ import { FileSpreadsheet } from 'lucide-react';
 import { db, proofLinks } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { countsByMohalla, emptyCounts, isComplete, toReview } from '@/lib/counts';
-import { listMembers } from '@/lib/members';
+import { listMembers, withMarkers } from '@/lib/members';
 import AdminView, { MohallaOption } from './AdminView';
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ m?: string; s?: string }> }) {
@@ -42,12 +42,13 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
   let members = null;
   let links = null;
   if (selected) {
-    members = early && selected.id === wanted ? early : await listMembers(selected.id);
-    links = await proofLinks(members.map((m) => m.proof_path));
+    members = await withMarkers(early && selected.id === wanted ? early : await listMembers(selected.id));
+    links = await proofLinks(members.map((m) => m.proof_path), false);
   }
 
   return (
     <AdminView
+      key={section}
       section={section}
       options={options}
       selectedId={selected?.id ?? null}

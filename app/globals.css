@@ -218,6 +218,7 @@ input:disabled, select:disabled { background: var(--surface-3); color: var(--ink
 .pill-submitted { background: var(--info-soft); color: var(--info); border-color: #d6e2fa; }
 .pill-approved, .pill-paid { background: var(--brand-soft); color: var(--brand); border-color: #cde7dc; }
 .pill-rejected { background: var(--danger-soft); color: var(--danger); border-color: #f6d3cf; }
+.pill-other { background: #f1ecfb; color: #6a45b8; border-color: #ddd2f3; }
 .pill-unpaid { background: var(--warn-soft); color: var(--warn); border-color: #f0dfb8; }
 
 /* ---------------------------------------------------------------- KPI cards */
@@ -301,6 +302,7 @@ button.kpi:hover { border-color: var(--line-2); box-shadow: var(--shadow-sm); }
 .c-note { grid-column: 1 / -1; font-size: 12.5px; margin-top: 8px; }
 .c-note.err { color: var(--danger); }
 .c-note.remark { color: var(--danger); background: var(--danger-soft); border: 1px solid #f6d3cf; padding: 7px 10px; border-radius: 8px; }
+.c-note.call { color: #6a45b8; background: #f1ecfb; border: 1px solid #ddd2f3; padding: 7px 10px; border-radius: 8px; }
 .c-note.wait { color: var(--ink-3); }
 .only-sm { display: none !important; }
 .empty { padding: 56px 16px; text-align: center; color: var(--ink-3); font-size: 13.5px; }

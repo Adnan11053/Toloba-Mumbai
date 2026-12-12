@@ -1,8 +1,9 @@
 import type { Member } from '@/lib/db';
 
 /** Lawazam tag: Paid / Not paid / No entry */
-export function LawazamTag({ m }: { m: Pick<Member, 'status' | 'paid'> }) {
+export function LawazamTag({ m }: { m: Pick<Member, 'status' | 'paid'> & { paid_other?: boolean } }) {
   if (m.status === 'open' || m.paid === null) return <span className="pill">No entry</span>;
+  if (m.paid && m.paid_other) return <span className="pill pill-other">Paid other way</span>;
   return m.paid ? <span className="pill pill-paid">Paid</span> : <span className="pill pill-unpaid">Not paid</span>;
 }
 

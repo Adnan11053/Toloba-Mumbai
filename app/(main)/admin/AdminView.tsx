@@ -11,7 +11,7 @@ import ReviewBoard from './ReviewBoard';
 export type MohallaOption = { id: number; name: string; total: number; approved: number; review: number; complete: boolean };
 
 export default function AdminView({
-  section, options: initialOptions, selectedId, members, links,
+  section, options: initialOptions, selectedId: initialId, members: initialMembers, links: initialLinks,
 }: {
   section: 'pending' | 'approved';
   options: MohallaOption[];
@@ -21,6 +21,12 @@ export default function AdminView({
 }) {
   const router = useRouter();
   const [options, setOptions] = useState(initialOptions);
+  // Switching mohalla loads just that mohalla in the background instead of re-rendering the whole page.
+  const [board, setBoard] = useState({ id: initialId, members: initialMembers, links: initialLinks });
+  const [loadingId, setLoadingId] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const selectedId = loadingId ?? board.id;
+  const { members, links } = board;
   const selected = options.find((o) => o.id === selectedId) ?? null;
   const pending = options.filter((o) => !o.complete);
   const approved = options.filter((o) => o.complete);
@@ -32,6 +38,22 @@ export default function AdminView({
   const label = (o: MohallaOption) => `${o.name} — ${o.approved}/${o.total} approved${o.review ? ` · ${o.review} to review` : ''}`;
 
   // The board reports its live counts; update the dropdown without reloading the page.
+  async function choose(id: number) {
+    setLoadingId(id);
+    setFailed(false);
+    try {
+      const res = await fetch('/admin/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mohallaId: id }) });
+      if (!res.ok) throw new Error();
+      const data: { members: Member[]; links: ProofLinks } = await res.json();
+      setBoard({ id, members: data.members, links: data.links });
+      window.history.replaceState(null, '', `/admin?m=${id}`);
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoadingId(null);
+    }
+  }
+
   const onCounts = useCallback((id: number, c: TagCounts) => {
     setOptions((opts) => opts.map((o) => (o.id === id
       ? { ...o, total: c.all, approved: c.approved, review: c.pending, complete: c.all > 0 && c.approved === c.all }
@@ -69,7 +91,7 @@ export default function AdminView({
         </div>
         {shownList.length > 0 ? (
           <div className="switchbar">
-            <select aria-label="Mohalla" value={selectedId ?? ''} onChange={(e) => router.push(`/admin?m=${e.target.value}`)}>
+            <select aria-label="Mohalla" value={selectedId ?? ''} disabled={loadingId !== null} onChange={(e) => choose(Number(e.target.value))}>
               {needs.length > 0 && (
                 <optgroup label="New entries to review">
                   {needs.map((o) => <option key={o.id} value={o.id}>{label(o)}</option>)}
@@ -94,7 +116,9 @@ export default function AdminView({
         )}
       </div>
 
-      {selected && members && links && (
+      {loadingId !== null && <div className="card empty" style={{ padding: '36px 16px' }}><b>Loading…</b></div>}
+      {failed && <div className="alert alert-error"><div>Could not load that mohalla. Check your connection and try again.</div></div>}
+      {loadingId === null && selected && members && links && (
         <ReviewBoard key={selected.id} mohalla={selected} initialMembers={members} initialLinks={links} onCounts={onCounts} />
       )}
     </>

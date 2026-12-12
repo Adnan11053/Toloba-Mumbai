@@ -21,6 +21,7 @@ const FILTERS: { key: TagKey; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'noentry', label: 'No entry' },
   { key: 'paid', label: 'Paid' },
+  { key: 'other', label: 'Other way' },
   { key: 'unpaid', label: 'Not paid' },
   { key: 'pending', label: 'With admin' },
   { key: 'rejected', label: 'Sent back' },
@@ -72,18 +73,19 @@ export default function MohallaBoard({
     setBusy((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n; });
   }
 
-  async function save(id: number, paid: boolean, file?: File) {
+  async function save(id: number, paid: boolean, file?: File, other = false) {
     const before = members.find((x) => x.id === id);
     if (!before) return;
     setErrors((e) => ({ ...e, [id]: '' }));
     setBusyFor(id, true);
     // Update the row immediately.
-    setMembers((list) => list.map((x) => (x.id === id ? { ...x, paid, status: 'submitted' } : x)));
+    setMembers((list) => list.map((x) => (x.id === id ? { ...x, paid, paid_other: other, status: 'submitted' } : x)));
     if (file) setPreview((p) => ({ ...p, [id]: URL.createObjectURL(file) }));
     try {
       const fd = new FormData();
       fd.set('id', String(id));
       fd.set('paid', paid ? 'yes' : 'no');
+      if (other) fd.set('other', 'yes');
       if (file) {
         const full = await compressImage(file, 1440, 0.72);
         const thumb = await makeThumb(full);
@@ -102,7 +104,7 @@ export default function MohallaBoard({
           thumb: res.thumb ? { ...l.thumb, [p]: res.thumb } : l.thumb,
         }));
       }
-      show(`${m.name.split(' ')[0]} marked ${paid ? 'paid' : 'not paid'} · sent to admin`);
+      show(`${m.name.split(' ')[0]} marked ${other ? 'paid other way' : paid ? 'paid' : 'not paid'} · sent to admin`);
     } catch (e) {
       const message = (e as Error).message || 'Could not save';
       setMembers((list) => list.map((x) => (x.id === id ? before : x)));
@@ -217,7 +219,7 @@ export default function MohallaBoard({
           const full = preview[m.id] ?? (m.proof_path ? links.full[m.proof_path] ?? thumb : undefined);
           const locked = m.status === 'approved';
           const isBusy = busy.has(m.id);
-          const needsReupload = m.status === 'rejected' && m.paid;
+          const needsReupload = m.status === 'rejected' && m.paid && !m.paid_other;
           const entered = m.status !== 'open';
           return (
             <div key={m.id} className="trow">
@@ -239,7 +241,7 @@ export default function MohallaBoard({
                 {thumb ? (
                   <img src={thumb} alt="" className="thumb" loading="lazy" decoding="async" width={40} height={40}
                     onClick={() => full && setViewing({ url: full, title: m.name })} />
-                ) : m.paid && entered ? (
+                ) : m.paid && !m.paid_other && entered ? (
                   <div className="thumb-empty" title="No screenshot"><ImageOff /></div>
                 ) : null}
               </div>
@@ -247,9 +249,14 @@ export default function MohallaBoard({
                 {!locked ? (
                   <>
                     <div className="seg" role="group" aria-label="Lawazam">
-                      <button className={entered && m.paid === true ? 'on-paid' : ''} disabled={isBusy}
+                      <button className={entered && m.paid === true && !m.paid_other ? 'on-paid' : ''} disabled={isBusy}
                         onClick={() => pickImage(m.id)} title={m.paid ? 'Replace screenshot' : 'Paid - attach screenshot'}>
                         <Check /> Paid
+                      </button>
+                      <button className={entered && m.paid_other ? 'on-paid' : ''}
+                        disabled={isBusy || (!!m.paid_other && m.status === 'submitted')} onClick={() => save(m.id, true, undefined, true)}
+                        title="Paid without a screenshot (cash, bank transfer...). Admin will call you to confirm.">
+                        Other way
                       </button>
                       <button className={entered && m.paid === false ? 'on-unpaid' : ''}
                         disabled={isBusy || (m.paid === false && m.status === 'submitted')} onClick={() => save(m.id, false)}>

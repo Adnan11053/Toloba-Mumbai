@@ -64,19 +64,19 @@ export async function GET(req: Request) {
   // Summary per mohalla
   const byMohalla = new Map<number, Member[]>();
   for (const m of members) byMohalla.set(m.mohalla_id, [...(byMohalla.get(m.mohalla_id) ?? []), m]);
-  const sumHeader = ['Mohalla', 'Members', 'Paid', 'Not paid', 'No entry', 'Pending approval', 'Approved', 'Sent back', 'Status'];
+  const sumHeader = ['Mohalla', 'Members', 'Paid', 'Paid other way', 'Not paid', 'No entry', 'Pending approval', 'Approved', 'Sent back', 'Status'];
   const sumRows = [...byMohalla.entries()]
     .sort((a, b) => (mName.get(a[0]) ?? '').localeCompare(mName.get(b[0]) ?? ''))
     .map(([id, list]) => {
       const c = tagCounts(list);
-      return [mName.get(id) ?? '', c.all, c.paid, c.unpaid, c.noentry, c.pending, c.approved, c.rejected, c.approved === c.all ? 'Fully approved' : 'In progress'];
+      return [mName.get(id) ?? '', c.all, c.paid, c.other, c.unpaid, c.noentry, c.pending, c.approved, c.rejected, c.approved === c.all ? 'Fully approved' : 'In progress'];
     });
   if (!mohallaId && sumRows.length > 1) {
     const t = tagCounts(members);
-    sumRows.push(['TOTAL', t.all, t.paid, t.unpaid, t.noentry, t.pending, t.approved, t.rejected, '']);
+    sumRows.push(['TOTAL', t.all, t.paid, t.other, t.unpaid, t.noentry, t.pending, t.approved, t.rejected, '']);
   }
   const summary = XLSX.utils.aoa_to_sheet([sumHeader, ...sumRows]);
-  summary['!cols'] = [{ wch: 24 }, ...Array(7).fill({ wch: 11 }), { wch: 15 }];
+  summary['!cols'] = [{ wch: 24 }, ...Array(8).fill({ wch: 11 }), { wch: 15 }];
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, summary, 'Summary');

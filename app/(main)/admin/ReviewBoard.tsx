@@ -11,6 +11,7 @@ import { approve, sendBack } from './actions';
 const KPIS: { key: TagKey; label: string; color: string }[] = [
   { key: 'pending', label: 'To review', color: '#7aa0e6' },
   { key: 'paid', label: 'Paid', color: '#0b6b4f' },
+  { key: 'other', label: 'Paid other way', color: '#8d68d6' },
   { key: 'unpaid', label: 'Not paid', color: '#c08a2b' },
   { key: 'noentry', label: 'No entry', color: '#c4c4cc' },
   { key: 'approved', label: 'Approved', color: '#0b6b4f' },
@@ -51,6 +52,7 @@ export default function ReviewBoard({
     return members.filter((m) => matches(m, filter) && (!n || m.name.toLowerCase().includes(n) || m.its.includes(n)));
   }, [members, filter, q]);
   const current = viewIdx !== null ? members.find((m) => m.id === queue[viewIdx]) : undefined;
+  const callNote = (m: Member) => `Paid other way: call ${m.marker_name ?? 'the incharge'}${m.marker_its ? ` (ITS ${m.marker_its})` : ''} to confirm how it was paid, then approve.`;
   const fullUrl = (m?: Member) => (m?.proof_path ? links.full[m.proof_path] ?? links.thumb[m.proof_path] : undefined);
 
   useEffect(() => { onCounts(mohalla.id, counts); }, [counts, mohalla.id, onCounts]);
@@ -83,11 +85,26 @@ export default function ReviewBoard({
     return () => { stop = true; clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
   }, [mohalla.id, show]);
 
+  // Full-size screenshots are signed only when needed: the one being viewed and the next two.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (viewIdx === null) return;
+    const want = [0, 1, 2]
+      .map((d) => members.find((m) => m.id === queue[viewIdx + d])?.proof_path)
+      .filter((p): p is string => !!p && !linksRef.current.full[p] && !asked.current.has(p));
+    if (!want.length) return;
+    want.forEach((p) => asked.current.add(p));
+    fetch('/admin/proof', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paths: want }) })
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((full: Record<string, string>) => setLinks((l) => ({ ...l, full: { ...l.full, ...full } })))
+      .catch(() => want.forEach((p) => asked.current.delete(p)));
+  }, [viewIdx, queue, members]);
+
   // Preload the next screenshot in the review queue so stepping through is instant.
   useEffect(() => {
     if (viewIdx === null) return;
     const nextM = members.find((m) => m.id === queue[viewIdx + 1]);
-    const u = fullUrl(nextM);
+    const u = nextM?.proof_path ? links.full[nextM.proof_path] : undefined;
     if (u) { const img = new Image(); img.src = u; }
   });
 
@@ -111,6 +128,10 @@ export default function ReviewBoard({
   }
 
   function doApprove(ids: number[], advance = false) {
+    const others = members.filter((m) => ids.includes(m.id) && m.paid_other);
+    if (others.length && !confirm(others.length === 1
+      ? `${others[0].name} paid another way.\n\nHave you called ${others[0].marker_name ?? 'the incharge'} and confirmed how it was paid?`
+      : `${others.length} of these were paid another way. Have you called the incharges and confirmed them?`)) return;
     // Optimistic: update right away, roll back if the server refuses.
     const before = members;
     patch(ids, { status: 'approved', remark: null });
@@ -257,6 +278,7 @@ export default function ReviewBoard({
                 {m.status === 'rejected' && <span className="small faint">With incharge</span>}
               </div>
               {m.remark && m.status === 'rejected' && <div className="c-note remark">{m.remark}</div>}
+              {reviewable && m.paid_other && <div className="c-note call">{callNote(m)}</div>}
             </div>
           );
         })}
@@ -284,7 +306,7 @@ export default function ReviewBoard({
             {fullUrl(current) ? (
               <img src={fullUrl(current)} alt="Payment screenshot" />
             ) : (
-              <div className="none">{current.paid === false ? <>Marked <b>Not paid</b><br />No screenshot needed</> : 'No screenshot'}</div>
+              <div className="none">{current.paid_other ? <><b>Paid other way</b><br />{callNote(current)}</> : current.paid === false ? <>Marked <b>Not paid</b><br />No screenshot needed</> : 'No screenshot'}</div>
             )}
             <button className="viewer-nav prev" disabled={viewIdx === 0} onClick={() => setViewIdx(viewIdx - 1)} aria-label="Previous"><ChevronLeft /></button>
             <button className="viewer-nav next" disabled={viewIdx + 1 >= queue.length} onClick={() => setViewIdx(viewIdx + 1)} aria-label="Next"><ChevronRight /></button>

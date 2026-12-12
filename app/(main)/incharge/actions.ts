@@ -25,7 +25,8 @@ async function loadMember(id: number) {
 
 export async function markMember(form: FormData): Promise<MarkResult> {
   const id = Number(form.get('id'));
-  const paid = form.get('paid') === 'yes';
+  const other = form.get('other') === 'yes';
+  const paid = form.get('paid') === 'yes' || other;
   const file = form.get('proof');
   const thumb = form.get('thumb');
 
@@ -37,7 +38,9 @@ export async function markMember(form: FormData): Promise<MarkResult> {
   let proofPath: string | null = member.proof_path;
   const oldPath = member.proof_path;
 
-  if (paid) {
+  if (other) {
+    proofPath = null; // paid another way: no screenshot, admin will call to confirm
+  } else if (paid) {
     if (file instanceof File && file.size > 0) {
       if (file.size > MAX_BYTES) return { error: 'Image is too large. Use a smaller screenshot.' };
       if (!file.type.startsWith('image/')) return { error: 'Only images are allowed.' };
@@ -61,7 +64,7 @@ export async function markMember(form: FormData): Promise<MarkResult> {
   const now = new Date().toISOString();
   const { data, error } = await db()
     .from('members')
-    .update({ paid, proof_path: proofPath, status: 'submitted', marked_by: user.id, marked_at: now, submitted_at: now })
+    .update({ paid, paid_other: other, proof_path: proofPath, status: 'submitted', marked_by: user.id, marked_at: now, submitted_at: now })
     .eq('id', id)
     .select(MEMBER_COLS)
     .single();
@@ -78,7 +81,7 @@ export async function clearMark(id: number): Promise<MarkResult> {
   if (member.status !== 'submitted' && member.status !== 'draft') return { error: 'This entry cannot be cleared now.' };
   const { data, error } = await db()
     .from('members')
-    .update({ paid: null, proof_path: null, status: 'open', marked_by: null, marked_at: null, submitted_at: null })
+    .update({ paid: null, paid_other: false, proof_path: null, status: 'open', marked_by: null, marked_at: null, submitted_at: null })
     .eq('id', id)
     .select(MEMBER_COLS)
     .single();

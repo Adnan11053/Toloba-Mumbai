@@ -1,13 +1,16 @@
 // Shared (client + server) helpers for the member tags and filters.
 import type { Member } from './db';
 
-export type TagKey = 'all' | 'noentry' | 'paid' | 'unpaid' | 'pending' | 'approved' | 'rejected';
+export type TagKey = 'all' | 'noentry' | 'paid' | 'other' | 'unpaid' | 'pending' | 'approved' | 'rejected';
 
-export function matches(m: Pick<Member, 'status' | 'paid'>, key: TagKey) {
+type Tagged = Pick<Member, 'status' | 'paid'> & { paid_other?: boolean };
+
+export function matches(m: Tagged, key: TagKey) {
   switch (key) {
     case 'all': return true;
     case 'noentry': return m.status === 'open' || m.paid === null;
-    case 'paid': return m.status !== 'open' && m.paid === true;
+    case 'paid': return m.status !== 'open' && m.paid === true && !m.paid_other;
+    case 'other': return m.status !== 'open' && m.paid === true && !!m.paid_other;
     case 'unpaid': return m.status !== 'open' && m.paid === false;
     case 'pending': return m.status === 'submitted' || m.status === 'draft';
     case 'approved': return m.status === 'approved';
@@ -17,17 +20,17 @@ export function matches(m: Pick<Member, 'status' | 'paid'>, key: TagKey) {
 
 export type TagCounts = Record<TagKey, number>;
 
-export function tagCounts(list: Pick<Member, 'status' | 'paid'>[]): TagCounts {
-  const c: TagCounts = { all: 0, noentry: 0, paid: 0, unpaid: 0, pending: 0, approved: 0, rejected: 0 };
+export function tagCounts(list: Tagged[]): TagCounts {
+  const c: TagCounts = { all: 0, noentry: 0, paid: 0, other: 0, unpaid: 0, pending: 0, approved: 0, rejected: 0 };
   for (const m of list) {
     for (const k of Object.keys(c) as TagKey[]) if (matches(m, k)) c[k]++;
   }
   return c;
 }
 
-export function lawazamLabel(m: Pick<Member, 'status' | 'paid'>) {
+export function lawazamLabel(m: Tagged) {
   if (m.status === 'open' || m.paid === null) return 'No entry';
-  return m.paid ? 'Paid' : 'Not paid';
+  return m.paid ? (m.paid_other ? 'Paid other way' : 'Paid') : 'Not paid';
 }
 
 export function approvalLabel(m: Pick<Member, 'status'>) {

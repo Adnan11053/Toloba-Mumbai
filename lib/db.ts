@@ -35,12 +35,15 @@ export type Member = {
   mobile: string | null;
   mohalla_id: number;
   paid: boolean | null;
+  paid_other: boolean;
   proof_path: string | null;
   status: Status;
   remark: string | null;
   marked_at: string | null;
   submitted_at: string | null;
   reviewed_at: string | null;
+  marker_name?: string | null;
+  marker_its?: string | null;
 };
 
 export const thumbPath = (p: string) => p.replace(/.jpg$/i, '') + '.t.jpg';
@@ -61,13 +64,18 @@ export async function signedUrls(paths: (string | null)[]): Promise<Record<strin
 export type ProofLinks = { full: Record<string, string>; thumb: Record<string, string> };
 
 /** Signed links for full screenshots and their small thumbnails (keyed by the full proof path). */
-export async function proofLinks(paths: (string | null)[]): Promise<ProofLinks> {
+export async function proofLinks(paths: (string | null)[], withFull = true): Promise<ProofLinks> {
   const list = [...new Set(paths.filter((p): p is string => !!p))];
-  const [full, t] = await Promise.all([sign(list, 60 * 60), sign(list.map(thumbPath), 60 * 60)]);
+  const [full, t] = await Promise.all([withFull ? sign(list, 60 * 60) : Promise.resolve({} as Record<string, string>), sign(list.map(thumbPath), 60 * 60)]);
   const thumb: Record<string, string> = {};
   for (const p of list) {
     const u = t[thumbPath(p)] ?? full[p];
     if (u) thumb[p] = u;
   }
   return { full, thumb };
+}
+
+/** Signed links for the full screenshots only (used when the admin opens one). */
+export async function fullLinks(paths: string[]): Promise<Record<string, string>> {
+  return sign([...new Set(paths)], 60 * 60);
 }
